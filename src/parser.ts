@@ -13,6 +13,7 @@ import {
   type PublicRevenueInstruction,
   type Recipient,
   type Sender,
+  type ValidationOptions,
 } from "./types.js";
 import { validatePaymentInstruction } from "./validator.js";
 
@@ -45,7 +46,10 @@ function parsePriority(raw: string) {
  * ```
  */
 
-export function parsePaymentInstruction(raw: string): ParseResult {
+export function parsePaymentInstruction(
+  raw: string,
+  options: ValidationOptions = {},
+): ParseResult {
   try {
     // Parse up to 23 lines; missing lines are treated as empty.
     // This mirrors Saša-b behavior (always works with a 23-line view).
@@ -88,8 +92,13 @@ export function parsePaymentInstruction(raw: string): ParseResult {
     const amount = Amount.fromPennies(parseInt(rawAmount, 10));
     const priority = parsePriority((lines[14] ?? "N").trim());
 
+    // Keep the sender block when any of its lines is filled, e.g. an empty
+    // name (bank fills it in) with a sender account, as Saša-b does.
     let sender: Sender | null = null;
-    if (senderName.trim() !== "") {
+    const hasSender = [1, 2, 3, 4, 10].some(
+      (i) => (lines[i] ?? "").trim() !== "",
+    );
+    if (hasSender) {
       const phoneRaw = (lines[4] ?? "").trim();
       sender = {
         name: Name.of(senderName),
@@ -139,7 +148,7 @@ export function parsePaymentInstruction(raw: string): ParseResult {
     };
 
     // Enforce the same validation rules as the builder/constructor.
-    validatePaymentInstruction(instruction);
+    validatePaymentInstruction(instruction, options);
 
     return { success: true, instruction, rawPayload: raw };
   } catch (err) {

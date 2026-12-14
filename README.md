@@ -197,7 +197,8 @@ const instruction = new PaymentInstruction({
 ### Reading the payload
 
 ```ts
-// Get the raw BIHUPP10 string (encode this into a QR code)
+// Get the raw BIHUPP10 string (encode this into a QR code).
+// 23 lines, each ending with "\n", byte-for-byte the same as Saša-b's libraries.
 const payload: string = instruction.toString();
 
 // Get as array of lines
@@ -232,9 +233,48 @@ if (result.success) {
 ```ts
 Amount.fromPennies(9862); // 98.62 BAM — from integer pennies
 Amount.fromBAM(98.62); // 98.62 BAM — from decimal
-Amount.fromString("98.62"); // 98.62 BAM — from string (decimal stripped)
-Amount.fromString("9862"); // 98.62 BAM — from string pennies
+Amount.fromString("98.62"); // 98.62 BAM — decimal string is BAM
+Amount.fromString("98,62"); // 98.62 BAM — comma works too
+Amount.fromString("98.6"); // 98.60 BAM — one decimal means tenths
+Amount.fromString("9862"); // 98.62 BAM — digits only are pennies
 ```
+
+`fromString` throws `BihuppValidationError` for anything else, such as
+thousands separators (`"1,234.56"`) or more than two decimals. Validation also
+rejects amounts that are not whole, safe integers of pennies
+(e.g. `Amount.fromPennies(1.5)` or `NaN`).
+
+---
+
+## Account validation
+
+By default accounts are checked the same way as in Saša-b's libraries: digits
+only, at most 16. The sender account may be empty, so the bank fills it in.
+
+Turn on `strictAccounts` to require real BiH transaction accounts: exactly 16
+digits with correct ISO 7064 MOD 97-10 check digits.
+
+```ts
+import {
+  PaymentInstruction,
+  PaymentInstructionBuilder,
+  parsePaymentInstruction,
+  isValidBihAccount,
+} from "bihupp-js";
+
+isValidBihAccount("1990440001200279"); // true
+
+new PaymentInstruction(params, { strictAccounts: true });
+
+PaymentInstructionBuilder.create()
+  // ...
+  .withStrictAccountValidation()
+  .build();
+
+parsePaymentInstruction(raw, { strictAccounts: true });
+```
+
+With Zod, compose `bihAccountSchema` from `bihupp-js/zod` into your own schemas.
 
 ---
 
@@ -262,8 +302,11 @@ Amount.fromString("9862"); // 98.62 BAM — from string pennies
 | `addressLine1`        | 50         | Street + number                         |
 | `addressLine2`        | 25         | Postcode + city                         |
 | `phoneNumber`         | 15         | E.164, must start with `+`              |
-| sender `account`      | 16         | Digits only                              |
+| sender `account`      | 16         | Digits only, may be empty (bank fills it in) |
 | recipient `account(s)`| —          | 1–20 accounts, digits only, comma-separated |
+
+With `strictAccounts: true`, every non-empty account must be exactly 16 digits
+with valid MOD 97 check digits.
 
 #### Payment detail
 

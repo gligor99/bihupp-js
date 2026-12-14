@@ -1,7 +1,9 @@
+import { isValidBihAccount } from "./account.js";
 import {
   ALLOWED_CHARS_REGEX,
   BihuppValidationError,
   type PaymentInstructionParams,
+  type ValidationOptions,
 } from "./types.js";
 
 // Helpers
@@ -38,6 +40,15 @@ function assertAllowedChars(field: string, value: string): void {
   }
 }
 
+function assertBihAccount(field: string, value: string): void {
+  if (!isValidBihAccount(value)) {
+    throw new BihuppValidationError(
+      field,
+      `Not a valid BiH account: must be exactly 16 digits with correct MOD 97 check digits, got "${value}".`,
+    );
+  }
+}
+
 function assertSingleDigit(field: string, value: string): void {
   if (!/^[0-9]$/.test(value)) {
     throw new BihuppValidationError(field, `Must be a single digit (0-9).`);
@@ -67,7 +78,10 @@ function assertDateFormat(field: string, value: string): void {
 // Public API
 export function validatePaymentInstruction(
   params: PaymentInstructionParams,
+  options: ValidationOptions = {},
 ): void {
+  const strictAccounts = options.strictAccounts === true;
+
   // Recipient name
   assertAllowedChars("recipient.name", params.recipient.name.value);
   assertMaxLength("recipient.name", params.recipient.name.value, 50);
@@ -109,12 +123,19 @@ export function validatePaymentInstruction(
   for (const [i, acc] of accounts.entries()) {
     assertOnlyDigits(`recipient.account[${i}]`, acc.value);
     assertMaxLength(`recipient.account[${i}]`, acc.value, 16);
+    if (strictAccounts) assertBihAccount(`recipient.account[${i}]`, acc.value);
   }
   // RecipientAccount line is comma-separated accounts (1–20), max 339 chars in BIHUPP10
   const recipientAccountsLine = accounts.map((a) => a.value).join(",");
   assertMaxLength("recipient.account", recipientAccountsLine, 339);
 
   // Amount
+  if (!Number.isSafeInteger(params.amount.pennies)) {
+    throw new BihuppValidationError(
+      "amount",
+      `Amount must be a whole number of pennies, got ${params.amount.pennies}.`,
+    );
+  }
   if (params.amount.pennies < 0) {
     throw new BihuppValidationError("amount", "Amount must be non-negative.");
   }
@@ -160,8 +181,13 @@ export function validatePaymentInstruction(
       25,
     );
 
-    assertOnlyDigits("sender.account", params.sender.account.value);
-    assertMaxLength("sender.account", params.sender.account.value, 16);
+    // Sender account may be empty: the bank fills it in (same as Saša-b).
+    const senderAccount = params.sender.account.value;
+    if (senderAccount !== "") {
+      assertOnlyDigits("sender.account", senderAccount);
+      assertMaxLength("sender.account", senderAccount, 16);
+      if (strictAccounts) assertBihAccount("sender.account", senderAccount);
+    }
 
     if (params.sender.phoneNumber != null) {
       const phone = params.sender.phoneNumber.value;

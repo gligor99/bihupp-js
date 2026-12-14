@@ -1,6 +1,7 @@
 export { PaymentInstruction, PaymentInstructionBuilder } from "./builder.js";
 export { parsePaymentInstruction } from "./parser.js";
 export { validatePaymentInstruction } from "./validator.js";
+export { isValidBihAccount } from "./account.js";
 
 // Types & helpers
 export {
@@ -42,4 +43,5 @@ export type {
   RecipientAccount as RecipientAccountType,
   PublicRevenueInstruction,
   ParseResult,
+  ValidationOptions,
 } from "./types.js";

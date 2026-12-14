@@ -9,6 +9,7 @@ import {
   type PaymentPurpose,
   type PaymentReference,
   type PublicRevenueInstruction,
+  type ValidationOptions,
 } from "./types.js";
 import { validatePaymentInstruction } from "./validator.js";
 
@@ -30,17 +31,24 @@ function formatRecipientAccounts(accounts: { value: string }[]): string {
 export class PaymentInstruction {
   readonly #params: PaymentInstructionParams;
 
-  constructor(params: PaymentInstructionParams) {
-    validatePaymentInstruction(params);
+  constructor(
+    params: PaymentInstructionParams,
+    options: ValidationOptions = {},
+  ) {
+    validatePaymentInstruction(params, options);
     this.#params = params;
   }
 
   /**
    * Returns the BIHUPP10 payload string representation, with fields ordered
-   * exactly as required by the specification.
+   * exactly as required by the specification. Every line, including the
+   * last, ends with `\n`, byte-for-byte the same as the Saša-b reference
+   * libraries.
    */
   toString(): string {
-    return this.lines().join("\n");
+    return this.lines()
+      .map((line) => `${line}\n`)
+      .join("");
   }
 
   /**
@@ -128,6 +136,7 @@ export class PaymentInstructionBuilder {
   #reference: PaymentReference | null | undefined;
   #paymentPriority: PaymentPriority | undefined;
   #publicRevenue: PublicRevenueInstruction | null | undefined;
+  #strictAccounts = false;
 
   /**
    * Creates a new builder instance.
@@ -194,6 +203,15 @@ export class PaymentInstructionBuilder {
   }
 
   /**
+   * Requires every non-empty account to be a valid BiH account (exactly 16
+   * digits with correct MOD 97 check digits). Off by default.
+   */
+  withStrictAccountValidation(enabled = true): this {
+    this.#strictAccounts = enabled;
+    return this;
+  }
+
+  /**
    * Builds a validated {@link PaymentInstruction} instance.
    *
    * This method performs a final check that all required fields are present
@@ -224,7 +242,9 @@ export class PaymentInstructionBuilder {
       baseParams.paymentPriority = this.#paymentPriority;
     }
 
-    return new PaymentInstruction(baseParams);
+    return new PaymentInstruction(baseParams, {
+      strictAccounts: this.#strictAccounts,
+    });
   }
 }
 

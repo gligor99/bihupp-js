@@ -26,7 +26,7 @@ export interface Name {
 export const Name = {
   /** Individual person: "Marko Marković" */
   individual: (firstName: string, lastName: string): Name => ({
-    value: `${firstName} ${lastName}`,
+    value: `${firstName} ${lastName}`.trim(),
   }),
   /** Business entity */
   business: (name: string): Name => ({ value: name }),
@@ -42,7 +42,7 @@ export interface AddressLine1 {
 export const AddressLine1 = {
   /** Street + number: "Ulica Meše Selimovića 12" */
   of: (street: string, number: string): AddressLine1 => ({
-    value: `${street} ${number}`,
+    value: (number.trim() === "" ? street : `${street} ${number}`).trim(),
   }),
   raw: (value: string): AddressLine1 => ({ value }),
 } as const;
@@ -54,7 +54,7 @@ export interface AddressLine2 {
 export const AddressLine2 = {
   /** Postcode + city: "78000 Banja Luka" */
   of: (postcode: string, city: string): AddressLine2 => ({
-    value: `${postcode} ${city}`,
+    value: `${postcode} ${city}`.trim(),
   }),
   raw: (value: string): AddressLine2 => ({ value }),
 } as const;
@@ -66,7 +66,7 @@ export interface Address {
 
 // Account
 export interface Account {
-  value: string; // 16-digit account number
+  value: string; // 16-digit account number (sender account may be empty)
 }
 
 export interface RecipientAccount {
@@ -102,10 +102,28 @@ export const Amount = {
   fromBAM: (bam: number): Amount => ({
     pennies: Math.round(bam * 100),
   }),
-  /** From string: "98.62" or "9862" */
+  /**
+   * From string.
+   *
+   * - Digits only are integer pennies: `"9862"` = 98.62 BAM.
+   * - With a `.` or `,` decimal separator the value is BAM, with at most two
+   *   decimals: `"98.62"`, `"98,62"`, `"98.6"` (= 98.60 BAM).
+   *
+   * Anything else (thousands separators, more than two decimals, signs,
+   * letters) throws a {@link BihuppValidationError}.
+   */
   fromString: (value: string): Amount => {
-    const stripped = value.replace(".", "");
-    return { pennies: parseInt(stripped, 10) };
+    const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(value.trim());
+    if (!match) {
+      throw new BihuppValidationError(
+        "amount",
+        `Invalid amount "${value}". Use digits for pennies ("9862") or BAM with at most 2 decimals ("98.62" or "98,62").`,
+      );
+    }
+    const whole = Number(match[1]);
+    const fraction = match[2];
+    if (fraction === undefined) return { pennies: whole };
+    return { pennies: whole * 100 + Number(fraction.padEnd(2, "0")) };
   },
 } as const;
 
@@ -160,6 +178,17 @@ export interface PaymentInstructionParams {
   reference?: PaymentReference | null;
   paymentPriority?: PaymentPriority;
   publicRevenue?: PublicRevenueInstruction | null;
+}
+
+// Validation Options
+export interface ValidationOptions {
+  /**
+   * When `true`, every non-empty account (recipient and sender) must be a
+   * valid BiH transaction account: exactly 16 digits with ISO 7064 MOD 97-10
+   * check digits. Defaults to `false`, which matches the Saša-b reference
+   * libraries (digits only, at most 16).
+   */
+  strictAccounts?: boolean;
 }
 
 // Parse Result

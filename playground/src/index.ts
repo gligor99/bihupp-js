@@ -37,7 +37,7 @@ async function main() {
     .build();
 
   const lines = instruction.lines();
-  const payload = lines.join("\n");
+  const payload = instruction.toString();
 
   console.log("BIHUPP payload (line-numbered):");
   for (let i = 0; i < lines.length; i++) {

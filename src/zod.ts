@@ -9,4 +9,5 @@ export {
   paymentReferenceSchema,
   paymentPrioritySchema,
   publicRevenueSchema,
+  bihAccountSchema,
 } from "./validation.schema.js";

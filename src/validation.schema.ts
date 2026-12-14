@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidBihAccount } from "./account.js";
 import {
   ALLOWED_CHARS_REGEX,
   type Address,
@@ -21,6 +22,26 @@ const accountValueSchema = z
 const accountSchema = z.object({
   value: accountValueSchema,
 });
+
+// Sender account may be empty: the bank fills it in (same as Saša-b).
+const senderAccountSchema = z.object({
+  value: z
+    .string()
+    .regex(/^\d*$/, "Account must contain only digits.")
+    .max(16, "Account must not exceed 16 digits."),
+});
+
+/**
+ * Strict BiH account: exactly 16 digits with correct ISO 7064 MOD 97-10
+ * check digits. Not used by {@link paymentInstructionParamsSchema}; compose
+ * it into your own schemas when you want that check.
+ */
+export const bihAccountSchema = z
+  .string()
+  .refine(isValidBihAccount, {
+    message:
+      "Not a valid BiH account: must be exactly 16 digits with correct MOD 97 check digits.",
+  });
 
 const recipientAccountListSchema = z
   .array(accountSchema)
@@ -71,7 +92,7 @@ const phoneNumberSchema = z.object({
 const senderSchema = z.object({
   name: z.object({ value: nameSchema }),
   address: addressSchema,
-  account: accountSchema,
+  account: senderAccountSchema,
   phoneNumber: phoneNumberSchema.optional(),
 });
 

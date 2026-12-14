@@ -24,7 +24,8 @@ N
 31122024
 077
 1200200
-7110578163`;
+7110578163
+`; // Saša-b format: every line, including the last, ends with "\n".
 
 const parsed = parsePaymentInstruction(raw);
 
@@ -34,11 +35,12 @@ if (!parsed.success) {
   console.error(parsed.error);
   process.exitCode = 1;
 } else {
-  const regenerated = new PaymentInstruction(parsed.instruction).toString();
+  const instruction = new PaymentInstruction(parsed.instruction);
+  const regenerated = instruction.toString();
   const samePayload = regenerated === raw;
 
   console.log("same payload:", samePayload);
-  console.log("line count:", regenerated.split("\n").length);
+  console.log("line count:", instruction.lines().length);
 
   if (!samePayload) {
     console.log("\n--- regenerated payload ---\n");

@@ -12,6 +12,7 @@ import {
   RecipientAccount,
   PhoneNumber,
   BihuppValidationError,
+  isValidBihAccount,
 } from "../src/index.js";
 import { validatePaymentInstructionWithSchema } from "../src/zod.js";
 
@@ -63,7 +64,9 @@ describe("PaymentInstruction", () => {
       sender,
     });
 
-    const lines = instruction.toString().split("\n");
+    const payload = instruction.toString();
+    expect(payload.endsWith("\n")).toBe(true);
+    const lines = payload.slice(0, -1).split("\n");
 
     expect(lines[0]).toBe("BIHUPP10");
     expect(lines[1]).toBe("Marko Marković");
@@ -160,7 +163,9 @@ describe("PaymentInstruction", () => {
       .withPaymentPriority(PaymentPriority.regular())
       .build();
 
-    const lines = instruction.toString().split("\n");
+    const payload = instruction.toString();
+    expect(payload.endsWith("\n")).toBe(true);
+    const lines = payload.slice(0, -1).split("\n");
 
     expect(lines[0]).toBe("BIHUPP10");
     expect(lines[1]).toBe("Marko Marković");
@@ -187,6 +192,204 @@ describe("Amount", () => {
 
   it("fromString without decimal", () => {
     expect(Amount.fromString("9862").pennies).toBe(9862);
+  });
+
+  it("fromString with one decimal means tenths of BAM", () => {
+    expect(Amount.fromString("98.6").pennies).toBe(9860);
+    expect(Amount.fromString("0.5").pennies).toBe(50);
+  });
+
+  it("fromString accepts a comma decimal separator", () => {
+    expect(Amount.fromString("1,50").pennies).toBe(150);
+    expect(Amount.fromString("98,62").pennies).toBe(9862);
+  });
+
+  it("fromString trims surrounding whitespace", () => {
+    expect(Amount.fromString(" 98.62 ").pennies).toBe(9862);
+  });
+
+  it.each(["", "abc", "1.234", "1,234.56", "1.2.3", "-5", "+5", "98.", ".5", "1e3"])(
+    "fromString(%j) throws",
+    (input) => {
+      expect(() => Amount.fromString(input)).toThrow(BihuppValidationError);
+    },
+  );
+
+  it.each([1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])(
+    "rejects non-integer or unsafe pennies (%s)",
+    (pennies) => {
+      expect(
+        () =>
+          new PaymentInstruction({
+            recipient,
+            purpose: PaymentPurpose.of("Test"),
+            amount: Amount.fromPennies(pennies),
+          }),
+      ).toThrow(BihuppValidationError);
+    },
+  );
+
+  it("never produces a malformed amount line", () => {
+    const amount = Amount.fromBAM(0.1 + 0.2);
+    const line = new PaymentInstruction({
+      recipient,
+      purpose: PaymentPurpose.of("Test"),
+      amount,
+    }).lines()[12];
+    expect(line).toBe("000000000000030");
+  });
+});
+
+// Accounts
+
+const VALID_ACCOUNT = "1990440001200279";
+const VALID_ACCOUNT_2 = "1995320021237616";
+
+describe("isValidBihAccount", () => {
+  it.each([VALID_ACCOUNT, VALID_ACCOUNT_2])("accepts %s", (account) => {
+    expect(isValidBihAccount(account)).toBe(true);
+  });
+
+  it.each([
+    ["wrong check digits", "1990440001200278"],
+    ["15 digits", "199044000120027"],
+    ["17 digits", "19904400012002790"],
+    ["non-digits", "19904400012002a9"],
+    ["spaces", "1990 4400 0120 0279"],
+    ["empty", ""],
+  ])("rejects %s", (_label, account) => {
+    expect(isValidBihAccount(account)).toBe(false);
+  });
+});
+
+describe("Strict account validation", () => {
+  const strictRecipient = {
+    ...recipient,
+    account: RecipientAccount.of({ value: VALID_ACCOUNT }),
+  };
+
+  it("is off by default (Saša-b behaviour: digits, max 16)", () => {
+    expect(
+      () =>
+        new PaymentInstruction({
+          recipient: { ...recipient, account: RecipientAccount.of({ value: "123" }) },
+          purpose: PaymentPurpose.of("Test"),
+          amount: Amount.fromPennies(100),
+        }),
+    ).not.toThrow();
+  });
+
+  it("accepts valid accounts", () => {
+    expect(
+      () =>
+        new PaymentInstruction(
+          {
+            recipient: strictRecipient,
+            sender: { ...sender, account: { value: VALID_ACCOUNT_2 } },
+            purpose: PaymentPurpose.of("Test"),
+            amount: Amount.fromPennies(100),
+          },
+          { strictAccounts: true },
+        ),
+    ).not.toThrow();
+  });
+
+  it("rejects a short recipient account", () => {
+    expect(
+      () =>
+        new PaymentInstruction(
+          {
+            recipient: { ...recipient, account: RecipientAccount.of({ value: "123" }) },
+            purpose: PaymentPurpose.of("Test"),
+            amount: Amount.fromPennies(100),
+          },
+          { strictAccounts: true },
+        ),
+    ).toThrow(/recipient\.account\[0\]/);
+  });
+
+  it("rejects a bad check digit in any recipient account", () => {
+    expect(
+      () =>
+        new PaymentInstruction(
+          {
+            recipient: {
+              ...recipient,
+              account: RecipientAccount.of(
+                { value: VALID_ACCOUNT },
+                { value: "1990440001200278" },
+              ),
+            },
+            purpose: PaymentPurpose.of("Test"),
+            amount: Amount.fromPennies(100),
+          },
+          { strictAccounts: true },
+        ),
+    ).toThrow(/recipient\.account\[1\]/);
+  });
+
+  it("rejects an invalid sender account", () => {
+    expect(
+      () =>
+        new PaymentInstruction(
+          {
+            recipient: strictRecipient,
+            sender,
+            purpose: PaymentPurpose.of("Test"),
+            amount: Amount.fromPennies(100),
+          },
+          { strictAccounts: true },
+        ),
+    ).toThrow(/sender\.account/);
+  });
+
+  it("allows an empty sender account (bank fills it in)", () => {
+    expect(
+      () =>
+        new PaymentInstruction(
+          {
+            recipient: strictRecipient,
+            sender: { ...sender, account: { value: "" } },
+            purpose: PaymentPurpose.of("Test"),
+            amount: Amount.fromPennies(100),
+          },
+          { strictAccounts: true },
+        ),
+    ).not.toThrow();
+  });
+
+  it("works through the builder", () => {
+    const build = () =>
+      PaymentInstructionBuilder.create()
+        .withRecipient(recipient)
+        .withAmount(Amount.fromPennies(100))
+        .withPurpose(PaymentPurpose.of("Test"))
+        .withStrictAccountValidation()
+        .build();
+    expect(build).toThrow(BihuppValidationError);
+  });
+
+  it("works through the parser", () => {
+    const raw = new PaymentInstruction({
+      recipient,
+      purpose: PaymentPurpose.of("Test"),
+      amount: Amount.fromPennies(100),
+    }).toString();
+
+    expect(parsePaymentInstruction(raw).success).toBe(true);
+    expect(parsePaymentInstruction(raw, { strictAccounts: true }).success).toBe(false);
+  });
+});
+
+describe("Name and address helpers", () => {
+  it("drop the trailing space when the house number is empty", () => {
+    expect(AddressLine1.of("Titova", "").value).toBe("Titova");
+    expect(AddressLine1.of("Titova", "  ").value).toBe("Titova");
+  });
+
+  it("trim empty parts", () => {
+    expect(AddressLine2.of("", "").value).toBe("");
+    expect(Name.individual("", "").value).toBe("");
   });
 });
 
@@ -350,9 +553,11 @@ describe("parsePaymentInstruction", () => {
       sender: null,
     })
       .toString()
-      .replace(/\nN$/, "\nX");
+      .split("\n");
+    expect(original[14]).toBe("N");
+    original[14] = "X";
 
-    const result = parsePaymentInstruction(original);
+    const result = parsePaymentInstruction(original.join("\n"));
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.instruction.paymentPriority?.code).toBe("N");
