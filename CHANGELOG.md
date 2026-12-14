@@ -1,4 +1,4 @@
-## Unreleased
+## 3.0.0
 
 - **Behaviour change:** `toString()` now ends every line with `\n`, including
   the last one. The payload is now byte-for-byte the same as Saša-b's
